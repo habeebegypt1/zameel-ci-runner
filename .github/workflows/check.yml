@@ -1,0 +1,65 @@
+name: Zameel check
+
+# Analyze and tests for the private app repository, run from a public one
+# because a public repository's standard runners are not billed against the
+# account's private-repo minutes.
+#
+# This repository holds nothing but this workflow: no source, no keys, no
+# build output. The source is checked out from the private repository with a
+# fine-grained token that can only read contents there, and nothing is uploaded
+# as an artifact, so no file of the app ever leaves the runner.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch or commit in habeebegypt1/zameel-app to check'
+        type: string
+        required: true
+        default: redesign-1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zameel-check-${{ inputs.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # The private repository, read-only, at the branch named above. A fork
+      # cannot reach this workflow (dispatch only), and the token is not
+      # available to anything the checkout brings in.
+      - uses: actions/checkout@v4
+        with:
+          repository: habeebegypt1/zameel-app
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.APP_READ_TOKEN }}
+          persist-credentials: false
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Flutter 3.50.3
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.3
+          channel: stable
+          cache: true
+
+      - name: Resolve packages
+        run: flutter pub get
+
+      # The same two gates the release workflow runs, in the same order, with
+      # the same flags: a green here means the same thing it means there.
+      - name: Gate - analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Gate - tests
+        run: flutter test --concurrency=1
